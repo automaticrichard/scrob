@@ -102,7 +102,7 @@ const filterSections = [
     <a href="/shows" class="px-4 py-1.5 rounded-lg text-sm font-medium text-zinc-400 hover:text-zinc-100 transition-colors active:scale-95 active:opacity-70">{m.explore_tab()}</a>
     <a href="/collection/shows" class="px-4 py-1.5 rounded-lg text-sm font-semibold bg-blue-600 text-white transition-colors active:scale-95 active:opacity-70">{m.explore_my_collection()}</a>
   </div>
-  <div class="flex flex-col md:flex-row md:items-center justify-between gap-4 mb-10">
+  <div data-filter-row class="flex flex-col md:flex-row md:items-center justify-between gap-4 mb-10">
     <div class="flex items-baseline gap-3">
       <h1 class="page-title">{m.collection_my_shows()}</h1>
       <span class="text-zinc-500 font-medium">{m.common_total_count({ count: formatNumber(data.total_results) })}</span>

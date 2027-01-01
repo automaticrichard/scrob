@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 
-import { filterValues, listFilter } from "../src/lib/list-filters.ts";
+import { filterValues, listFilter, usefulChoices } from "../src/lib/list-filters.ts";
 
 const movie = { type: "movie", runtime: 95, year: 1999, rating: 7.5, myRating: 8, genres: ["Action"], status: "Released", language: "fr" };
 const show = { ...movie, type: "series", runtime: null, status: "Ended" };
@@ -60,4 +60,14 @@ test("a card's values come from the list item", () => {
   const values = filterValues({ type: "series", release_date: "2019-05-01", tmdb_rating: 8.1, user_rating: 7.5, genres: ["Action & Adventure", "Adventure", "Drama"], status: "Ended", original_language: "ko" });
   assert.deepEqual(values, { type: "series", runtime: null, year: 2019, rating: 8.1, myRating: 8, genres: ["Action", "Adventure", "Drama"], status: "Ended", language: "ko" });
   assert.equal(filterValues({ type: "person" }).year, null);
+});
+
+test("options are useful while the other filters leave something to find", () => {
+  const cards = [{ values: movie, watched: true }, { values: { ...show, genres: ["Drama"], year: 2020 }, watched: false }];
+  const useful = (query) => usefulChoices(new URLSearchParams(query), cards);
+  assert.deepEqual([...useful("").genre], ["Action", "Drama"]);
+  assert.deepEqual([...useful("year_from=2010").genre], ["Drama"]);
+  // Its own choice doesn't narrow a filter down: a second genre can always be added.
+  assert.deepEqual([...useful("genre=Drama&exclude_genre=Action").genre], ["Action", "Drama"]);
+  assert.deepEqual([...useful("genre=Drama").watched], ["unwatched"]);
 });

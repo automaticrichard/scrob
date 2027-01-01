@@ -37,12 +37,17 @@ export function filterValues(media: MediaItem): FilterValues {
 }
 
 const RANGES = ["runtime", "year", "rating", "my_rating"];
-const CHOICES = ["genre", "status", "lang", "watched"];
+const CHOICES: Record<string, (card: FilterValues, watched: boolean) => (string | null)[]> = {
+  genre: (card) => card.genres,
+  status: (card) => [card.status],
+  lang: (card) => [card.language],
+  watched: (_, watched) => [watched ? "watched" : "unwatched"],
+};
 
 /** Every query param the filters use. */
 export const FILTER_PARAMS = [
   ...RANGES.flatMap((name) => [`${name}_from`, `${name}_to`]),
-  ...CHOICES.flatMap((key) => [key, `exclude_${key}`]),
+  ...Object.keys(CHOICES).flatMap((key) => [key, `exclude_${key}`]),
 ];
 
 /** Whether a card passes the filters in the page's query params. */
@@ -61,16 +66,29 @@ export function listFilter(params: URLSearchParams): (card: FilterValues, watche
   const choice = (key: string) => {
     const wanted = params.getAll(key);
     const unwanted = params.getAll(`exclude_${key}`);
-    return (values: (string | null)[]) =>
-      (!wanted.length || values.some((value) => wanted.includes(value ?? ""))) && !values.some((value) => unwanted.includes(value ?? ""));
+    return (card: FilterValues, watched: boolean) => {
+      const values = CHOICES[key](card, watched).map((value) => value ?? "");
+      return (!wanted.length || values.some((value) => wanted.includes(value))) && !values.some((value) => unwanted.includes(value));
+    };
   };
   const [runtime, year, rating, myRating] = RANGES.map(range);
-  const [genre, status, language, watchedState] = CHOICES.map(choice);
+  const [genre, status, language, watchedState] = ["genre", "status", "lang", "watched"].map(choice);
   return (card, watched) =>
     // Runtime is about movies and status about shows: each leaves the other type alone.
     (card.type !== "movie" || runtime(card.runtime)) &&
-    (card.type !== "series" || status([card.status])) &&
+    (card.type !== "series" || status(card, watched)) &&
     year(card.year) && rating(card.rating) && myRating(card.myRating) &&
-    genre(card.genres) && language([card.language]) &&
-    (card.type === "person" ? !params.has("watched") : watchedState([watched ? "watched" : "unwatched"]));
+    genre(card, watched) && language(card, watched) &&
+    (card.type === "person" ? !params.has("watched") : watchedState(card, watched));
+}
+
+/** The options of each choice that would still find something, with all the other filters as they are. */
+export function usefulChoices(params: URLSearchParams, cards: { values: FilterValues; watched: boolean }[]): Record<string, Set<string>> {
+  return Object.fromEntries(Object.entries(CHOICES).map(([key, read]) => {
+    const others = new URLSearchParams(params);
+    others.delete(key);
+    others.delete(`exclude_${key}`);
+    const matches = listFilter(others);
+    return [key, new Set(cards.filter((c) => matches(c.values, c.watched)).flatMap((c) => read(c.values, c.watched).map((value) => value ?? "")))];
+  }));
 }

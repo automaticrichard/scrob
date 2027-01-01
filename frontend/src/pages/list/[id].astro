@@ -5,7 +5,7 @@ import ListCard from "../../components/ListCard.astro";
 import FilterPanel from "../../components/FilterPanel.astro";
 import SortButton from "../../components/SortButton.astro";
 import { api, type ListDetail, type UserList, type PublicList, type MediaItem } from "../../lib/api";
-import { exploreLanguageOptions } from "../../lib/explore-languages";
+import { exploreLanguageOptions, languageChoices } from "../../lib/explore-languages";
 import { genreLabel, languageName, showStatusLabel, sortByLabel } from "../../lib/labels";
 import { filterValues } from "../../lib/list-filters";
 import { publicOrigin } from "../../lib/publicOrigin";
@@ -82,6 +82,7 @@ const hasShows = list ? list.items.some(i => i.media.type === "series") : false;
 
 // The list is filtered in the browser (lib/list-filters.ts), by what occurs on it.
 const filterable = (list?.items ?? []).filter((i) => i.media.type !== "person").map((i) => filterValues(i.media));
+const profile = token && filterable.length ? await api.profile.get(token).catch(() => null) : null;
 const query = Astro.url.searchParams;
 // The slider spans the years on the list, and those asked for in the address.
 const askedYears = readRange(query, "year_from", "year_to");
@@ -96,6 +97,7 @@ function choiceSection(key: string, label: string, values: (string | null)[], la
   const choices = new Set([...values, ...selected, ...excluded].filter((value) => value !== null));
   return { key, label, selected, excluded, options: sortByLabel([...choices].map((value) => ({ value, label: labelOf(value) }))) };
 }
+const languages = choiceSection("lang", m.filter_language(), filterable.map((v) => v.language), (code) => LANGUAGE_NAMES.get(code) ?? languageName(code));
 const filterSections = [
   { ...choiceSection("genre", m.filter_genre(), filterable.flatMap((v) => v.genres), genreLabel), tristate: true },
   ...(filterYears.length ? [yearRangeSection(Astro.url, Math.min(...filterYears), Math.max(...filterYears))] : []),
@@ -106,7 +108,7 @@ const filterSections = [
     { key: "watched", label: m.filter_watched(), multi: false, options: [{ value: "watched", label: m.filter_watched_option() }, { value: "unwatched", label: m.filter_unwatched_option() }], selected: query.getAll("watched") },
     myRatingRangeSection(Astro.url),
   ] : []),
-  { ...choiceSection("lang", m.filter_language(), filterable.map((v) => v.language), (code) => LANGUAGE_NAMES.get(code) ?? languageName(code)), tristate: true },
+  { ...languages, ...languageChoices(languages.options, profile), tristate: true },
 ].filter((section) => !("options" in section) || section.options.length > 0);
 // Radarr/Sonarr treat this as the Base URL and append /api/v3/movie or
 // /api/v3/series themselves — including it here would double it up.
@@ -371,7 +373,7 @@ const sonarrUrl = `${origin}/api/proxy/sonarr-compat/${list?.id}`;
 
       <!-- Items Grid -->
       <div>
-        <div class="flex items-center justify-between gap-4 mb-6 flex-wrap">
+        <div data-filter-row class="flex items-center justify-between gap-4 mb-6 flex-wrap">
           <h2 class="text-sm font-black text-zinc-400 uppercase tracking-widest">{m.list_items()}</h2>
           {list.items.length > 0 && (
             <div class="flex items-center gap-3 flex-wrap">
@@ -528,7 +530,7 @@ const sonarrUrl = `${origin}/api/proxy/sonarr-compat/${list?.id}`;
 <script>
   import { m } from '../../paraglide/messages.js';
   import { formatRating } from '../../lib/format';
-  import { FILTER_PARAMS, filterValues, listFilter } from '../../lib/list-filters';
+  import { FILTER_PARAMS, filterValues, listFilter, usefulChoices } from '../../lib/list-filters';
 
   const token = (window as any).__AUTH_TOKEN__ ?? '';
   const listId = document.getElementById('list-page')?.dataset.listId;
@@ -692,19 +694,23 @@ const sonarrUrl = `${origin}/api/proxy/sonarr-compat/${list?.id}`;
   const filterParams = new URLSearchParams(location.search);
   // Nothing is known to be watched or rated without a login, and the panel doesn't offer it.
   if (!token) ['watched', 'my_rating_from', 'my_rating_to'].forEach(key => filterParams.delete(key));
-  let matchesFilters = listFilter(filterParams);
+  let saveAddress;
 
   function setFilters(params, selection) {
     FILTER_PARAMS.forEach(key => params.delete(key));
     Object.entries(selection).forEach(([key, values]) => values.forEach(value => params.append(key, value)));
   }
   filterPanel?.addEventListener('filterchange', (e) => {
-    // Kept in the address, so the filtered list can be bookmarked.
-    const url = new URL(location.href);
-    setFilters(url.searchParams, e.detail);
-    history.replaceState(history.state, '', url);
-    matchesFilters = listFilter(url.searchParams);
+    setFilters(filterParams, e.detail);
     applyItemsFilter();
+    // Kept in the address, so the filtered list can be bookmarked. Only once a
+    // slider rests: Safari refuses more than 100 address changes in a row.
+    clearTimeout(saveAddress);
+    saveAddress = setTimeout(() => {
+      const url = new URL(location.href);
+      setFilters(url.searchParams, e.detail);
+      history.replaceState(history.state, '', url);
+    }, 300);
   });
   // A saved filter can hold a genre this list doesn't have. Loaded from the
   // address, the panel offers it too.
@@ -735,20 +741,39 @@ const sonarrUrl = `${origin}/api/proxy/sonarr-compat/${list?.id}`;
     if (!grid) return;
     let visible = 0;
     let total = 0;
+    const matchesFilters = listFilter(filterParams);
+    const cardsOfType = [];
     // :scope > ... matters here: the remove button inside each card also
     // carries data-item-id (for its own click handler), so an unscoped
     // '[data-item-id]' query matches it too - hiding it outright the moment
     // any non-"all" filter is active, pre-existing bug independent of sort.
     grid.querySelectorAll(':scope > [data-item-id]').forEach(card => {
       const type = card.getAttribute('data-type');
-      const show = (activeItemsFilter === 'all' || type === activeItemsFilter)
-        && matchesFilters(JSON.parse(card.dataset.filterValues), isWatched(card));
+      const ofType = activeItemsFilter === 'all' || type === activeItemsFilter;
+      const values = JSON.parse(card.dataset.filterValues);
+      const watched = isWatched(card);
+      if (ofType) cardsOfType.push({ values, watched });
+      const show = ofType && matchesFilters(values, watched);
       card.style.display = show ? '' : 'none';
       total++;
       if (show) visible++;
     });
-    document.getElementById('items-filter-shown').textContent = visible < total ? m.list_filter_shown({ visible, total }) : '';
+    // Also in the panel: on a phone the list is out of view below it.
+    document.querySelectorAll('#items-filter-shown, #list-filters__panel [data-role="result"]').forEach(el => {
+      el.textContent = visible < total ? m.list_filter_shown({ visible, total }) : '';
+    });
     itemsFilterEmpty?.classList.toggle('hidden', visible > 0 || total === 0);
+
+    // The panel offers what makes a difference for the cards at hand.
+    const panel = document.getElementById('list-filters__panel');
+    panel?.querySelector('[data-key="runtime_range"]')?.classList.toggle('hidden', activeItemsFilter === 'series');
+    panel?.querySelector('[data-key="status"]')?.classList.toggle('hidden', activeItemsFilter === 'movie');
+    const useful = usefulChoices(filterParams, cardsOfType);
+    panel?.querySelectorAll('input[data-filter-key]').forEach(input => {
+      // A chosen option can always be taken back, and disabling the focused one would lose the keyboard's place.
+      input.disabled = !input.checked && !input.dataset.excluded && input !== document.activeElement
+        && !useful[input.dataset.filterKey].has(input.value);
+    });
   }
 
   // --- Items sort (#398) - client-side only: every item is already on the

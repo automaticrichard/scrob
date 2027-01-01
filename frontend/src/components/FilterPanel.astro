@@ -6,7 +6,7 @@ interface FilterOption {
 
 interface FilterSection {
   key: string; // query param name
-  label: string; // accordion heading
+  label: string; // heading
   options?: FilterOption[]; // static options, rendered server-side
   selected: string[]; // currently active values for this section
   dynamic?: boolean; // if true, options are fetched client-side on load
@@ -14,6 +14,7 @@ interface FilterSection {
   multi?: boolean; // false renders radios (single-select) instead of checkboxes; default true
   tristate?: boolean; // checkboxes cycle include (check) -> exclude (cross) -> off; excluded values go in `exclude_<key>`
   excluded?: string[]; // currently excluded values for a tristate section
+  fold?: { after: number; label: string }; // the options after that many fold away, except for chosen ones
   range?: RangeSlider; // two-handle slider instead of options (lib/rangeFilters.ts)
 }
 
@@ -24,22 +25,36 @@ interface Props {
   sections: FilterSection[];
   extraParams?: Record<string, string>; // static params (e.g. category) always preserved on Apply
   navigate?: boolean; // default true: Apply loads basePath with the chosen filters.
-  // false: no navigation - a "filterchange" CustomEvent (detail: { key: [values], exclude_key: [values] })
-  // bubbles up for the host page to handle, like SortButton's "sortchange". Picking a saved filter sends
-  // a "filterload" with the same detail, which can name choices that aren't in `sections`.
+  // false: no navigation and no Apply - every change sends a "filterchange" CustomEvent (detail:
+  // { key: [values], exclude_key: [values] }) for the host page to handle, like SortButton's "sortchange".
+  // Picking a saved filter sends a "filterload" with the same detail, which can name choices that aren't
+  // in `sections`. The page can write how much is left into the panel's [data-role="result"].
 }
 
+import { filterChipClass } from "../lib/filterChip";
 import { m } from "../paraglide/messages.js";
 import type { RangeSlider } from "../lib/rangeFilters";
 
 const { id, basePath, currentSort, sections, extraParams, navigate = true } = Astro.props;
 const activeCount = sections.reduce((sum, s) => sum + s.selected.length + (s.excluded?.length ?? 0), 0);
+
+// The same order on every page: the sliders, the genres, then what is short before what is long.
+const FIRST = ["runtime_range", "year_range", "rating_range", "my_rating_range", "genre", "watched", "watch", "min_rating"];
+const isWide = (s: FilterSection) => s.dynamic || s.fold || s.tristate || (s.options?.length ?? 0) > 6;
+const others = sections.filter((s) => !FIRST.includes(s.key));
+const ordered = [
+  ...FIRST.flatMap((key) => sections.filter((s) => s.key === key)),
+  ...others.filter((s) => !isWide(s)),
+  ...others.filter(isWide),
+];
 ---
 
 <div class="relative inline-flex items-stretch bg-zinc-900 border border-zinc-700 rounded-lg hover:border-zinc-600 transition" id={id} data-filter-panel-root data-base-path={basePath} data-current-sort={currentSort ?? ""} data-extra-params={JSON.stringify(extraParams ?? {})} data-navigate={String(navigate)}>
   <button
     type="button"
     data-role="trigger"
+    aria-expanded="false"
+    aria-controls={`${id}__panel`}
     class="flex items-center gap-2 text-zinc-300 text-sm px-3 py-2 cursor-pointer"
   >
     <svg xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" stroke-width="1.5" stroke="currentColor" class="w-4 h-4">
@@ -58,102 +73,6 @@ const activeCount = sections.reduce((sum, s) => sum + s.selected.length + (s.exc
       <path stroke-linecap="round" stroke-linejoin="round" d="M6 18 18 6M6 6l12 12" />
     </svg>
   </button>
-
-  <div data-role="overlay" class="fixed inset-0 z-50 hidden flex items-end sm:items-center justify-center">
-    <div data-role="backdrop" class="absolute inset-0 bg-black/60 backdrop-blur-sm cursor-pointer"></div>
-
-    <div
-      data-role="panel"
-      class="relative w-full sm:w-96 max-h-[85vh] sm:max-h-[80vh] bg-zinc-900 border border-zinc-800 rounded-t-2xl sm:rounded-2xl flex flex-col max-sm:translate-y-full sm:scale-95 sm:opacity-0 transition-all duration-300"
-    >
-      <div class="flex items-center justify-between p-4 border-b border-zinc-800 flex-shrink-0">
-        <h2 class="font-semibold text-zinc-100">{m.filters_title()}</h2>
-        <button type="button" data-role="close" class="p-1 text-zinc-500 hover:text-zinc-200 transition cursor-pointer" aria-label={m.common_close()}>
-          <svg xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" stroke-width="2" stroke="currentColor" class="w-5 h-5">
-            <path stroke-linecap="round" stroke-linejoin="round" d="M6 18 18 6M6 6l12 12" />
-          </svg>
-        </button>
-      </div>
-
-      <div class="filter-panel-scroll overflow-y-auto flex-1 divide-y divide-zinc-800">
-        <div data-role="saved-section" class="hidden">
-          <button type="button" data-role="accordion-toggle" class="w-full flex items-center justify-between p-4 text-left text-sm font-medium text-zinc-200 cursor-pointer">
-            <span>{m.filters_saved_title()} <span data-role="saved-count" class="text-blue-500 font-normal"></span></span>
-            <svg xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" stroke-width="2" stroke="currentColor" class="chevron w-4 h-4 transition-transform text-zinc-500">
-              <path stroke-linecap="round" stroke-linejoin="round" d="m19.5 8.25-7.5 7.5-7.5-7.5" />
-            </svg>
-          </button>
-          <div data-role="accordion-content" class="hidden pb-2">
-            {navigate && <p class="px-4 pt-1 pb-2 text-xs text-zinc-500">{m.filters_saved_hint()}</p>}
-            <div data-role="saved-list"></div>
-          </div>
-        </div>
-        {sections.map((section) => (
-          <div data-dynamic-section={section.dynamic ? "true" : undefined} data-key={section.key} data-endpoint={section.endpoint} data-selected={section.selected.join(",")}>
-            <button type="button" data-role="accordion-toggle" class="w-full flex items-center justify-between p-4 text-left text-sm font-medium text-zinc-200 cursor-pointer">
-              <span>{section.label}{section.selected.length + (section.excluded?.length ?? 0) > 0 && <span class="text-blue-500 font-normal"> ({section.selected.length + (section.excluded?.length ?? 0)})</span>}</span>
-              <svg xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" stroke-width="2" stroke="currentColor" class:list={["chevron w-4 h-4 transition-transform text-zinc-500", { "rotate-180": section.selected.length + (section.excluded?.length ?? 0) > 0 }]}>
-                <path stroke-linecap="round" stroke-linejoin="round" d="m19.5 8.25-7.5 7.5-7.5-7.5" />
-              </svg>
-            </button>
-            <div data-role="accordion-content" class:list={["pb-2", { hidden: section.selected.length + (section.excluded?.length ?? 0) === 0 }]}>
-              {section.tristate && <p class="px-4 pt-1 pb-2 text-xs text-zinc-500">{m.filters_tristate_hint()}</p>}
-              {section.range ? (
-                // Two overlaid range inputs over stop indexes; data-range-values
-                // maps an index to the value that is sent.
-                <div class="px-4 py-4" data-range-container data-range-values={JSON.stringify(section.range.values)} data-range-labels={JSON.stringify(section.range.labels)} data-range-from-key={section.range.fromKey} data-range-to-key={section.range.toKey}>
-                  <div class="flex justify-between text-sm text-zinc-300 mb-3">
-                    <span data-range-from-label>{section.range.labels[section.range.fromIndex]}</span>
-                    <span data-range-to-label>{section.range.labels[section.range.toIndex]}</span>
-                  </div>
-                  <div class="dual-range">
-                    <div class="dual-range-track"></div>
-                    <div class="dual-range-fill" data-range-fill></div>
-                    <input type="range" data-range-from min="0" max={section.range.values.length - 1} step="1" value={section.range.fromIndex} aria-valuetext={section.range.labels[section.range.fromIndex]} aria-label={m.filters_range_from({ filter: section.label })} class="dual-range-input" />
-                    <input type="range" data-range-to min="0" max={section.range.values.length - 1} step="1" value={section.range.toIndex} aria-valuetext={section.range.labels[section.range.toIndex]} aria-label={m.filters_range_to({ filter: section.label })} class="dual-range-input" />
-                  </div>
-                </div>
-              ) : section.dynamic ? (
-                <div class="px-4 py-3 text-sm text-zinc-500">{m.common_loading()}</div>
-              ) : (section.options ?? []).map((opt) => (
-                <label class="flex items-center gap-3 px-4 py-3 text-sm text-zinc-300 cursor-pointer transition-colors hover:bg-zinc-800/60 has-[:checked]:text-zinc-100">
-                  <input
-                    type={section.multi === false ? "radio" : "checkbox"}
-                    name={section.multi === false ? `${id}__${section.key}` : undefined}
-                    value={opt.value}
-                    checked={section.selected.includes(opt.value)}
-                    data-filter-key={section.key}
-                    data-tristate={section.tristate ? "true" : undefined}
-                    data-excluded={section.tristate && section.excluded?.includes(opt.value) ? "true" : undefined}
-                    class="peer sr-only"
-                  />
-                  <span class="flex-1 label-text">{opt.label}</span>
-                  <svg xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" stroke-width="2.5" stroke="currentColor" class="w-5 h-5 flex-shrink-0 text-blue-500 opacity-0 peer-checked:opacity-100 transition-opacity">
-                    <path stroke-linecap="round" stroke-linejoin="round" d="m4.5 12.75 6 6 9-13.5" />
-                  </svg>
-                  {section.tristate && (
-                    <svg xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" stroke-width="2.5" stroke="currentColor" class="exclude-icon w-5 h-5 flex-shrink-0 text-red-500 opacity-0 transition-opacity -ml-8">
-                      <path stroke-linecap="round" stroke-linejoin="round" d="M6 18 18 6M6 6l12 12" />
-                    </svg>
-                  )}
-                </label>
-              ))}
-            </div>
-          </div>
-        ))}
-      </div>
-
-      <div class="flex items-center gap-3 p-4 border-t border-zinc-800 flex-shrink-0">
-        <button type="button" data-role="clear" class="text-sm text-zinc-500 hover:text-zinc-300 transition cursor-pointer">{m.filters_clear_all()}</button>
-        <button type="button" data-role="save-open" aria-label={m.filters_save_these()} title={m.filters_save_these()} class="hidden ml-auto p-2 text-zinc-400 hover:text-zinc-100 border border-zinc-700 hover:border-zinc-600 rounded-lg transition cursor-pointer">
-          <svg xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" stroke-width="1.5" stroke="currentColor" class="w-5 h-5">
-            <path stroke-linecap="round" stroke-linejoin="round" d="M17.593 3.322c1.1.128 1.907 1.077 1.907 2.185V21L12 17.25 4.5 21V5.507c0-1.108.806-2.057 1.907-2.185a48.507 48.507 0 0 1 11.186 0Z" />
-          </svg>
-        </button>
-        <button type="button" data-role="apply" class="px-5 py-2 bg-blue-600 hover:bg-blue-500 text-white text-sm font-semibold rounded-lg transition cursor-pointer active:scale-95">{m.filters_apply()}</button>
-      </div>
-    </div>
-  </div>
 
   <div data-role="save-overlay" class="fixed inset-0 z-[60] hidden flex items-end sm:items-center justify-center">
     <div data-role="save-backdrop" class="absolute inset-0 bg-black/60 backdrop-blur-sm cursor-pointer"></div>
@@ -186,8 +105,134 @@ const activeCount = sections.reduce((sum, s) => sum + s.selected.length + (s.exc
   </div>
 </div>
 
+<div id={`${id}__panel`} hidden inert={!navigate} class="w-full -mt-2 mb-8 bg-zinc-900 border border-zinc-800 rounded-2xl">
+  <div class="@container p-5 space-y-6">
+    <div data-role="saved-section" class="hidden">
+      <div class="flex flex-wrap items-baseline gap-x-3 mb-3">
+        <p class="text-xs font-bold text-zinc-400 uppercase tracking-widest">{m.filters_saved_title()}</p>
+        {navigate && <p class="text-xs text-zinc-500">{m.filters_saved_hint()}</p>}
+      </div>
+      <div data-role="saved-list" class="flex flex-wrap gap-2"></div>
+    </div>
+    <div class="grid gap-x-8 gap-y-6 @xl:grid-cols-2 @5xl:grid-cols-4">
+      {ordered.map((section) => (
+        <div
+          role="group"
+          aria-label={section.label}
+          class:list={[{ "col-span-full": isWide(section) }]}
+          data-key={section.key}
+          data-dynamic-section={section.dynamic ? "true" : undefined}
+          data-endpoint={section.endpoint}
+          data-selected={section.selected.join(",")}
+          {...(section.range && {
+            "data-range-container": "",
+            "data-range-values": JSON.stringify(section.range.values),
+            "data-range-labels": JSON.stringify(section.range.labels),
+            "data-range-from-key": section.range.fromKey,
+            "data-range-to-key": section.range.toKey,
+          })}
+        >
+          <div class:list={["flex flex-wrap items-baseline gap-x-3 mb-3", { "justify-between": section.range }]}>
+            <p class="text-xs font-bold text-zinc-400 uppercase tracking-widest">{section.label}</p>
+            {section.tristate && <p class="text-xs text-zinc-500">{m.filters_tristate_hint()}</p>}
+            {section.range && (
+              <p class="text-sm font-bold text-zinc-200"><span data-range-from-label>{section.range.labels[section.range.fromIndex]}</span> – <span data-range-to-label>{section.range.labels[section.range.toIndex]}</span></p>
+            )}
+          </div>
+          {section.range ? (
+            // Two overlaid range inputs over stop indexes; data-range-values
+            // maps an index to the value that is sent.
+            <div class="dual-range">
+              <div class="dual-range-track"><div class="dual-range-fill" data-range-fill></div></div>
+              <input type="range" data-range-from min="0" max={section.range.values.length - 1} step="1" value={section.range.fromIndex} aria-valuetext={section.range.labels[section.range.fromIndex]} aria-label={m.filters_range_from({ filter: section.label })} class="dual-range-input scroll-mb-40 md:scroll-mb-24" />
+              <input type="range" data-range-to min="0" max={section.range.values.length - 1} step="1" value={section.range.toIndex} aria-valuetext={section.range.labels[section.range.toIndex]} aria-label={m.filters_range_to({ filter: section.label })} class="dual-range-input scroll-mb-40 md:scroll-mb-24" />
+            </div>
+          ) : (
+            <div
+              data-role="options"
+              data-folded={section.fold && ""}
+              class:list={["flex flex-wrap gap-2 scroll-mb-40 md:scroll-mb-24", { "max-h-48 overflow-y-auto": section.dynamic || (!section.fold && (section.options?.length ?? 0) > 40) }]}
+            >
+              {section.dynamic ? <p class="text-sm text-zinc-500">{m.common_loading()}</p> : (section.options ?? []).map((opt, i) => (<>
+                {i === section.fold?.after && (
+                  <button
+                    type="button"
+                    data-role="unfold"
+                    aria-expanded="false"
+                    class="group flex items-center gap-1.5 px-3 py-1.5 text-xs font-bold text-zinc-400 hover:text-zinc-200 transition-colors cursor-pointer scroll-mb-40 md:scroll-mb-24"
+                  >
+                    {section.fold.label}
+                    <svg xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" stroke-width="2.5" stroke="currentColor" class="w-3 h-3 transition-transform group-aria-expanded:rotate-180" aria-hidden="true">
+                      <path stroke-linecap="round" stroke-linejoin="round" d="m19.5 8.25-7.5 7.5-7.5-7.5" />
+                    </svg>
+                  </button>
+                )}
+                <label class:list={[filterChipClass, { "in-[[data-folded]]:not-has-[:checked,[data-excluded=true],[data-kept]]:hidden": section.fold && i >= section.fold.after }]}>
+                  <input
+                    type={section.multi === false ? "radio" : "checkbox"}
+                    name={section.multi === false ? `${id}__${section.key}` : undefined}
+                    value={opt.value}
+                    checked={section.selected.includes(opt.value)}
+                    data-filter-key={section.key}
+                    data-tristate={section.tristate ? "true" : undefined}
+                    data-excluded={section.tristate && section.excluded?.includes(opt.value) ? "true" : undefined}
+                    class="sr-only scroll-mb-40 md:scroll-mb-24"
+                  />
+                  {opt.label}
+                </label>
+              </>))}
+            </div>
+          )}
+        </div>
+      ))}
+    </div>
+  </div>
+
+  {/* Always in view, on a phone above the bottom navigation if there is one. */}
+  <div class="sticky bottom-0 max-md:[body:has(#bottom-nav)_&]:bottom-[calc(3.5rem+env(safe-area-inset-bottom))] z-10 flex flex-wrap items-center gap-3 sm:gap-4 px-4 sm:px-5 py-3 bg-zinc-900 border-t border-zinc-800 rounded-b-2xl">
+    <button type="button" data-role="clear" class="text-sm text-zinc-500 hover:text-zinc-300 transition cursor-pointer">{m.filters_clear_all()}</button>
+    {!navigate && <span data-role="result" class="text-xs text-zinc-400 empty:hidden"></span>}
+    <div class="ml-auto flex items-center gap-3 sm:gap-4">
+      <button type="button" data-role="save-open" title={m.filters_save_these()} class="hidden flex items-center gap-2 py-2 text-sm text-zinc-400 hover:text-zinc-100 transition cursor-pointer">
+        <svg xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" stroke-width="1.5" stroke="currentColor" class="w-5 h-5" aria-hidden="true">
+          <path stroke-linecap="round" stroke-linejoin="round" d="M17.593 3.322c1.1.128 1.907 1.077 1.907 2.185V21L12 17.25 4.5 21V5.507c0-1.108.806-2.057 1.907-2.185a48.507 48.507 0 0 1 11.186 0Z" />
+        </svg>
+        <span class="max-sm:sr-only">{m.filters_save_these()}</span>
+      </button>
+      {navigate
+        ? <button type="button" data-role="apply" class="px-5 py-2 bg-blue-600 hover:bg-blue-500 text-white text-sm font-semibold rounded-lg transition cursor-pointer active:scale-95">{m.filters_apply()}</button>
+        : <button type="button" data-role="close" class="px-4 py-2 border border-zinc-700 hover:border-zinc-600 text-zinc-300 text-sm font-semibold rounded-lg transition cursor-pointer active:scale-95">{m.common_close()}</button>}
+    </div>
+  </div>
+</div>
+
+<script is:inline>
+  // Module scripts wait for the whole page, which takes a moment on a long list. The button doesn't.
+  (() => {
+    const panel = document.currentScript.previousElementSibling;
+    const trigger = panel.previousElementSibling.querySelector('[data-role="trigger"]');
+    // From next to the button to below its row, where there is room.
+    panel.closest("[data-filter-row]")?.after(panel);
+    const toggle = () => trigger.setAttribute("aria-expanded", String(!panel.toggleAttribute("hidden")));
+    trigger.addEventListener("click", toggle);
+    panel.querySelector('[data-role="close"]')?.addEventListener("click", () => {
+      toggle();
+      trigger.focus(); // also scrolls back up to it
+    });
+    panel.querySelectorAll('[data-role="unfold"]').forEach((button) => button.addEventListener("click", () => {
+      const options = button.parentElement;
+      button.setAttribute("aria-expanded", String(!options.toggleAttribute("data-folded")));
+      options.querySelectorAll("[data-kept]").forEach((input) => input.removeAttribute("data-kept"));
+      options.scrollIntoView({ block: "nearest" });
+    }));
+    // An unchosen option of a folded section stays until the next folding, so nothing moves under the pointer.
+    panel.addEventListener("click", ({ target }) => { if (target.matches("input")) target.setAttribute("data-kept", ""); });
+  })();
+</script>
+
 <script>
   import { m } from '../paraglide/messages.js';
+  import { filterChipClass } from '../lib/filterChip';
   import { rangeParams, savedRangeValues } from '../lib/rangeFilters';
 
   // ---- Range sliders ------------------------------------------------------
@@ -249,25 +294,22 @@ const activeCount = sections.reduce((sum, s) => sum + s.selected.length + (s.exc
 
   function renderYearCheckboxes(content: Element, years: number[], selected: Set<string>) {
     if (years.length === 0) {
-      content.innerHTML = `<div class="px-4 py-3 text-sm text-zinc-500">${m.filters_no_years()}</div>`;
+      content.innerHTML = `<p class="text-sm text-zinc-500">${m.filters_no_years()}</p>`;
       return;
     }
     content.innerHTML = years.map((y) => `
-      <label class="flex items-center gap-3 px-4 py-3 text-sm text-zinc-300 cursor-pointer transition-colors hover:bg-zinc-800/60 has-[:checked]:text-zinc-100">
-        <input type="checkbox" value="${y}" data-filter-key="year" ${selected.has(String(y)) ? "checked" : ""} class="peer sr-only" />
-        <span class="flex-1">${y}</span>
-        <svg xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" stroke-width="2.5" stroke="currentColor" class="w-5 h-5 flex-shrink-0 text-blue-500 opacity-0 peer-checked:opacity-100 transition-opacity">
-          <path stroke-linecap="round" stroke-linejoin="round" d="m4.5 12.75 6 6 9-13.5" />
-        </svg>
+      <label class="${filterChipClass}">
+        <input type="checkbox" value="${y}" data-filter-key="year" ${selected.has(String(y)) ? "checked" : ""} class="sr-only scroll-mb-40 md:scroll-mb-24" />
+        ${y}
       </label>
     `).join("");
   }
 
-  async function loadDynamicSections(root: HTMLElement) {
-    const sections = root.querySelectorAll<HTMLElement>("[data-dynamic-section]");
+  async function loadDynamicSections(panel: HTMLElement) {
+    const sections = panel.querySelectorAll<HTMLElement>("[data-dynamic-section]");
     for (const section of Array.from(sections)) {
       const endpoint = section.dataset.endpoint;
-      const content = section.querySelector('[data-role="accordion-content"]');
+      const content = section.querySelector('[data-role="options"]');
       if (!endpoint || !content) continue;
       const selected = new Set((section.dataset.selected || "").split(",").filter(Boolean));
       try {
@@ -275,7 +317,7 @@ const activeCount = sections.reduce((sum, s) => sum + s.selected.length + (s.exc
         const data = await res.json();
         renderYearCheckboxes(content, data.years ?? [], selected);
       } catch (e) {
-        content.innerHTML = `<div class="text-sm text-red-400">${m.common_failed_to_load()}</div>`;
+        content.innerHTML = `<p class="text-sm text-red-400">${m.common_failed_to_load()}</p>`;
       }
     }
   }
@@ -284,14 +326,11 @@ const activeCount = sections.reduce((sum, s) => sum + s.selected.length + (s.exc
     if (root.dataset.initialized) return;
     root.dataset.initialized = "true";
 
-    const trigger = root.querySelector<HTMLElement>('[data-role="trigger"]');
-    const overlay = root.querySelector<HTMLElement>('[data-role="overlay"]');
-    const panel = root.querySelector<HTMLElement>('[data-role="panel"]');
-    const backdrop = root.querySelector<HTMLElement>('[data-role="backdrop"]');
-    const closeBtn = root.querySelector<HTMLElement>('[data-role="close"]');
-    const clearBtn = root.querySelector<HTMLElement>('[data-role="clear"]');
+    // Opening and closing is up to the inline script above, which also moved the panel out of `root`.
+    const panel = document.getElementById(`${root.id}__panel`)!;
+    const clearBtn = panel.querySelector<HTMLElement>('[data-role="clear"]');
     const clearTrigger = root.querySelector<HTMLElement>('[data-role="clear-trigger"]');
-    const applyBtn = root.querySelector<HTMLElement>('[data-role="apply"]');
+    const applyBtn = panel.querySelector<HTMLElement>('[data-role="apply"]');
     const basePath = root.dataset.basePath || "";
     const currentSort = root.dataset.currentSort || "";
     const navigate = root.dataset.navigate !== "false";
@@ -300,28 +339,11 @@ const activeCount = sections.reduce((sum, s) => sum + s.selected.length + (s.exc
       extraParams = JSON.parse(root.dataset.extraParams || "{}");
     } catch (e) { /* ignore malformed data */ }
 
-    function open() {
-      overlay?.classList.remove("hidden");
-      requestAnimationFrame(() => {
-        panel?.classList.remove("max-sm:translate-y-full", "sm:scale-95", "sm:opacity-0");
-      });
-      document.body.style.overflow = "hidden";
-    }
-    function close() {
-      panel?.classList.add("max-sm:translate-y-full", "sm:scale-95", "sm:opacity-0");
-      document.body.style.overflow = "";
-      setTimeout(() => overlay?.classList.add("hidden"), 300);
-    }
-
-    trigger?.addEventListener("click", open);
-    closeBtn?.addEventListener("click", close);
-    backdrop?.addEventListener("click", close);
-
     /** Hands the chosen filters over: to the page, or to its address. */
     function applySelection(selection: Record<string, string[]>) {
       if (!navigate) {
         // A slider counts once, whether one or both of its ends are set.
-        const count = root.querySelectorAll('input:checked, input[data-excluded="true"]').length
+        const count = panel.querySelectorAll('input:checked, input[data-excluded="true"]').length
           + rangeContainers.filter((c) => rangeSelection(c).length > 0).length;
         root.querySelector('[data-role="active-count"]')!.textContent = String(count);
         root.querySelectorAll('[data-role="active-count"], [data-role="clear-trigger"]').forEach((el) => el.classList.toggle("hidden", count === 0));
@@ -341,34 +363,28 @@ const activeCount = sections.reduce((sum, s) => sum + s.selected.length + (s.exc
       applySelection({});
     });
 
-    root.querySelectorAll<HTMLElement>('[data-role="accordion-toggle"]').forEach((btn) => {
-      btn.addEventListener("click", () => {
-        const content = btn.nextElementSibling;
-        content?.classList.toggle("hidden");
-        btn.querySelector(".chevron")?.classList.toggle("rotate-180");
-      });
-    });
-
     // Native radios can't be unchecked by clicking the already-selected one
     // again - only switching to a different option in the group can change
     // the selection. Capture the pre-click checked state on mousedown, then
     // explicitly uncheck on click if it was already checked, so a single-
     // select section can be cleared without using "Clear all".
-    root.querySelectorAll<HTMLInputElement>('input[type="radio"]').forEach((radio) => {
-      radio.addEventListener("mousedown", () => {
+    panel.querySelectorAll<HTMLInputElement>('input[type="radio"]').forEach((radio) => {
+      // On the label: the input itself is visually hidden and never gets a mousedown.
+      radio.closest("label")?.addEventListener("mousedown", () => {
         radio.dataset.wasChecked = radio.checked ? "true" : "false";
       });
       radio.addEventListener("click", () => {
         if (radio.dataset.wasChecked === "true") {
           radio.checked = false;
         }
+        delete radio.dataset.wasChecked;
       });
     });
 
     // Tristate checkboxes (e.g. Language): none -> included (check) ->
     // excluded (cross) -> none. The native toggle has already flipped
     // `checked` by the time this runs, so work out where we came from.
-    root.querySelectorAll<HTMLInputElement>('input[data-tristate="true"]').forEach((cb) => {
+    panel.querySelectorAll<HTMLInputElement>('input[data-tristate="true"]').forEach((cb) => {
       cb.addEventListener("click", () => {
         if (cb.dataset.excluded === "true") {
           delete cb.dataset.excluded;
@@ -379,27 +395,30 @@ const activeCount = sections.reduce((sum, s) => sum + s.selected.length + (s.exc
       });
     });
 
-    const rangeContainers = Array.from(root.querySelectorAll<HTMLElement>("[data-range-container]"));
+    const rangeContainers = Array.from(panel.querySelectorAll<HTMLElement>("[data-range-container]"));
     rangeContainers.forEach(initRange);
 
     function clearAll() {
-      root.querySelectorAll<HTMLInputElement>('input[type="checkbox"], input[type="radio"]').forEach((cb) => {
+      panel.querySelectorAll<HTMLInputElement>('input[type="checkbox"], input[type="radio"]').forEach((cb) => {
         cb.checked = false;
         delete cb.dataset.excluded;
       });
       rangeContainers.forEach((c) => setRange(c));
     }
-    clearBtn?.addEventListener("click", clearAll);
+    clearBtn?.addEventListener("click", () => {
+      clearAll();
+      if (!navigate) applySelection({});
+    });
 
     // Current selection as { key: [values], exclude_key: [values] }.
     function collectSelection(): Record<string, string[]> {
       const out: Record<string, string[]> = {};
       const add = (k: string, v: string) => { (out[k] ??= []).push(v); };
-      root!.querySelectorAll<HTMLInputElement>('input[type="checkbox"]:checked, input[type="radio"]:checked').forEach((cb) => {
+      panel.querySelectorAll<HTMLInputElement>('input[type="checkbox"]:checked, input[type="radio"]:checked').forEach((cb) => {
         const key = cb.dataset.filterKey;
         if (key) add(key, cb.value);
       });
-      root!.querySelectorAll<HTMLInputElement>('input[data-excluded="true"]').forEach((cb) => {
+      panel.querySelectorAll<HTMLInputElement>('input[data-excluded="true"]').forEach((cb) => {
         const key = cb.dataset.filterKey;
         if (key) add(`exclude_${key}`, cb.value);
       });
@@ -407,10 +426,19 @@ const activeCount = sections.reduce((sum, s) => sum + s.selected.length + (s.exc
       return out;
     }
 
-    applyBtn?.addEventListener("click", () => {
-      applySelection(collectSelection());
-      if (!navigate) close();
+    applyBtn?.addEventListener("click", () => applySelection(collectSelection()));
+    // Apply comes after every choice, so with the keyboard Enter is the short way.
+    panel.addEventListener("keydown", (e) => {
+      if (e.key === "Enter" && !e.repeat && (e.target as Element).matches("input")) applyBtn?.click();
     });
+    if (!navigate) {
+      // Registered last and on the panel, so the handlers of the inputs have already run.
+      panel.addEventListener("click", (e) => {
+        if ((e.target as Element).matches("input[data-filter-key]")) applySelection(collectSelection());
+      });
+      rangeContainers.forEach((c) => c.addEventListener("input", () => applySelection(collectSelection())));
+      panel.inert = false;
+    }
 
     // ---- Saved filters ----------------------------------------------------
     // Each page kind has its own filter sections, so filters are saved per
@@ -420,10 +448,9 @@ const activeCount = sections.reduce((sum, s) => sum + s.selected.length + (s.exc
     type Saved = { id: number; scope: string; name: string; params: Record<string, string[]> };
     let saved: Saved[] = [];
 
-    const savedSection = root.querySelector<HTMLElement>('[data-role="saved-section"]');
-    const savedList = root.querySelector<HTMLElement>('[data-role="saved-list"]');
-    const savedCount = root.querySelector<HTMLElement>('[data-role="saved-count"]');
-    const saveOpenBtn = root.querySelector<HTMLElement>('[data-role="save-open"]');
+    const savedSection = panel.querySelector<HTMLElement>('[data-role="saved-section"]');
+    const savedList = panel.querySelector<HTMLElement>('[data-role="saved-list"]');
+    const saveOpenBtn = panel.querySelector<HTMLElement>('[data-role="save-open"]');
     const saveOverlay = root.querySelector<HTMLElement>('[data-role="save-overlay"]');
     const savePanel = root.querySelector<HTMLElement>('[data-role="save-panel"]');
     const saveName = root.querySelector<HTMLInputElement>('[data-role="save-name"]');
@@ -441,8 +468,8 @@ const activeCount = sections.reduce((sum, s) => sum + s.selected.length + (s.exc
         const label = labels[values.indexOf(Number(value))] ?? value;
         return slider.dataset.rangeFromKey === key ? `≥ ${label}` : `≤ ${label}`;
       }
-      const input = Array.from(root!.querySelectorAll<HTMLInputElement>(`input[data-filter-key="${key}"]`)).find((i) => i.value === value);
-      return input?.closest("label")?.querySelector(".label-text, span")?.textContent?.trim() || value;
+      const input = Array.from(panel.querySelectorAll<HTMLInputElement>(`input[data-filter-key="${key}"]`)).find((i) => i.value === value);
+      return input?.closest("label")?.textContent?.trim() || value;
     }
 
     function describe(params: Record<string, string[]>): string {
@@ -453,25 +480,12 @@ const activeCount = sections.reduce((sum, s) => sum + s.selected.length + (s.exc
       }).join(" · ");
     }
 
-    function expandActiveSections() {
-      root!.querySelectorAll<HTMLElement>("[data-key]").forEach((section) => {
-        const any = section.querySelector('input:checked, input[data-excluded="true"]')
-          || Array.from(section.querySelectorAll<HTMLElement>("[data-range-container]")).some((c) => rangeSelection(c).length > 0);
-        if (!any) return;
-        section.querySelector('[data-role="accordion-content"]')?.classList.remove("hidden");
-        section.querySelector(".chevron")?.classList.add("rotate-180");
-      });
-    }
-
     function applySaved(f: Saved) {
       if (!navigate) {
         root.dispatchEvent(new CustomEvent("filterload", { bubbles: true, detail: f.params }));
         return;
       }
-      root!.querySelectorAll<HTMLInputElement>('input[type="checkbox"], input[type="radio"]').forEach((cb) => {
-        cb.checked = false;
-        delete cb.dataset.excluded;
-      });
+      clearAll();
       // Older saved filters (min_rating, year, my_rating) map onto the sliders.
       rangeContainers.forEach((c) => {
         const { from, to } = savedRangeValues(f.params, c.dataset.rangeFromKey!, c.dataset.rangeToKey!);
@@ -482,41 +496,34 @@ const activeCount = sections.reduce((sum, s) => sum + s.selected.length + (s.exc
         const key = excluded ? k.slice(8) : k;
         // Dynamic sections (year) may not have rendered yet; remember the
         // choice so it is checked when they do.
-        const sec = root!.querySelector<HTMLElement>(`[data-dynamic-section][data-key="${key}"]`);
+        const sec = panel.querySelector<HTMLElement>(`[data-dynamic-section][data-key="${key}"]`);
         if (sec && !excluded) sec.dataset.selected = vs.join(",");
         for (const v of vs) {
-          const input = Array.from(root!.querySelectorAll<HTMLInputElement>(`input[data-filter-key="${key}"]`)).find((i) => i.value === v);
+          const input = Array.from(panel.querySelectorAll<HTMLInputElement>(`input[data-filter-key="${key}"]`)).find((i) => i.value === v);
           if (!input) continue;
           if (excluded) { if (input.dataset.tristate === "true") input.dataset.excluded = "true"; }
           else input.checked = true;
         }
       }
-      expandActiveSections();
     }
 
     function renderSaved() {
       if (!savedSection || !savedList) return;
       savedSection.classList.toggle("hidden", saved.length === 0);
-      if (savedCount) savedCount.textContent = saved.length ? `(${saved.length})` : "";
       savedList.replaceChildren(...saved.map((f) => {
         const row = document.createElement("div");
-        row.className = "flex items-stretch hover:bg-zinc-800/60 transition-colors";
+        row.className = "flex items-stretch max-w-full rounded-lg border border-zinc-800 bg-zinc-950 text-xs font-bold";
         const pick = document.createElement("button");
         pick.type = "button";
-        pick.className = "flex-1 min-w-0 text-left px-4 py-3 cursor-pointer";
-        const n = document.createElement("div");
-        n.className = "text-sm text-zinc-200 truncate";
-        n.textContent = f.name;
-        const d = document.createElement("div");
-        d.className = "text-xs text-zinc-500 truncate";
-        d.textContent = describe(f.params);
-        pick.append(n, d);
+        pick.className = "min-w-0 truncate pl-3 pr-1 py-1.5 text-zinc-300 hover:text-zinc-100 transition cursor-pointer";
+        pick.textContent = f.name;
+        pick.title = describe(f.params);
         pick.addEventListener("click", () => applySaved(f));
         const del = document.createElement("button");
         del.type = "button";
         del.setAttribute("aria-label", m.filters_delete_named({ name: f.name }));
-        del.className = "px-4 text-zinc-600 hover:text-red-400 transition cursor-pointer";
-        del.innerHTML = '<svg xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" stroke-width="2" stroke="currentColor" class="w-4 h-4"><path stroke-linecap="round" stroke-linejoin="round" d="M6 18 18 6M6 6l12 12" /></svg>';
+        del.className = "px-2 text-zinc-500 hover:text-red-400 transition cursor-pointer";
+        del.innerHTML = '<svg xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" stroke-width="2" stroke="currentColor" class="w-3.5 h-3.5"><path stroke-linecap="round" stroke-linejoin="round" d="M6 18 18 6M6 6l12 12" /></svg>';
         del.addEventListener("click", async () => {
           const ok = await (window as any).showConfirm(m.common_delete_named_confirm({ name: f.name }), m.filters_delete_saved_body());
           if (!ok) return;
@@ -635,21 +642,13 @@ const activeCount = sections.reduce((sum, s) => sum + s.selected.length + (s.exc
     });
 
     loadSaved();
-    loadDynamicSections(root);
+    loadDynamicSections(panel);
   }
 
   document.querySelectorAll<HTMLElement>("[data-filter-panel-root]").forEach(initFilterPanel);
 </script>
 
 <style>
-  /* Excluded value: red cross instead of the blue check, struck-through label. */
-  input[data-excluded="true"] ~ .exclude-icon {
-    opacity: 1;
-  }
-  input[data-excluded="true"] ~ .label-text {
-    color: rgb(113 113 122);
-    text-decoration: line-through;
-  }
   .filter-panel-scroll {
     scrollbar-width: none;
     -ms-overflow-style: none;
@@ -658,13 +657,16 @@ const activeCount = sections.reduce((sum, s) => sum + s.selected.length + (s.exc
     display: none;
   }
 
-  /* Two-handle range slider: two overlaid range inputs on one track. */
-  .dual-range { position: relative; height: 1.75rem; }
-  .dual-range-track { position: absolute; top: 50%; left: 0; right: 0; height: 4px; border-radius: 9999px; background: #3f3f46; transform: translateY(-50%); }
-  .dual-range-fill { position: absolute; top: 50%; height: 4px; border-radius: 9999px; background: #3b82f6; transform: translateY(-50%); }
-  .dual-range-input { position: absolute; top: 0; left: 0; width: 100%; height: 100%; margin: 0; background: transparent; pointer-events: none; -webkit-appearance: none; appearance: none; }
-  .dual-range-input::-webkit-slider-thumb { pointer-events: auto; -webkit-appearance: none; appearance: none; height: 16px; width: 16px; border-radius: 9999px; background: #3b82f6; border: 2px solid #fff; cursor: pointer; }
-  .dual-range-input::-moz-range-thumb { pointer-events: auto; height: 16px; width: 16px; border-radius: 9999px; background: #3b82f6; border: 2px solid #fff; cursor: pointer; }
-  .dual-range-input::-webkit-slider-runnable-track { background: transparent; }
-  .dual-range-input::-moz-range-track { background: transparent; }
+  /* Two-handle range slider: two overlaid range inputs on one track, of which only the handles take the pointer. */
+  .dual-range { position: relative; isolation: isolate; height: 1.75rem; }
+  .dual-range-track { position: absolute; top: 50%; left: 0.625rem; right: 0.625rem; height: 0.25rem; margin-top: -0.125rem; border-radius: 9999px; background: color-mix(in srgb, var(--color-zinc-500) 35%, transparent); }
+  .dual-range-fill { position: absolute; inset-block: 0; border-radius: inherit; background: var(--color-blue-600); }
+  .dual-range-input { position: absolute; inset: 0; width: 100%; height: 100%; margin: 0; background: none; pointer-events: none; appearance: none; }
+  .dual-range-input::-webkit-slider-runnable-track { background: none; }
+  .dual-range-input::-moz-range-track { background: none; }
+  .dual-range-input::-webkit-slider-thumb { appearance: none; pointer-events: auto; width: 1.25rem; height: 1.25rem; border: 2px solid #fff; border-radius: 9999px; background: var(--color-blue-600); box-shadow: 0 1px 4px rgb(0 0 0 / 0.4); cursor: pointer; }
+  .dual-range-input::-moz-range-thumb { pointer-events: auto; box-sizing: border-box; width: 1.25rem; height: 1.25rem; border: 2px solid #fff; border-radius: 9999px; background: var(--color-blue-600); box-shadow: 0 1px 4px rgb(0 0 0 / 0.4); cursor: pointer; }
+  .dual-range-input:focus-visible { outline: none; }
+  .dual-range-input:focus-visible::-webkit-slider-thumb { outline: 2px solid var(--color-blue-400); outline-offset: 2px; }
+  .dual-range-input:focus-visible::-moz-range-thumb { outline: 2px solid var(--color-blue-400); outline-offset: 2px; }
 </style>

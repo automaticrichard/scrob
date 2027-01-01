@@ -118,7 +118,7 @@ const years = Array.from({ length: currentYear - 1949 }, (_, i) => currentYear -
       )}
 
       <div>
-        <div class="flex flex-wrap items-center justify-between gap-4 mb-6">
+        <div data-filter-row class="flex flex-wrap items-center justify-between gap-4 mb-6">
           <h2 class="section-headline">{m.person_known_for()}</h2>
           <FilterPanel
             id="person-credits-filters"

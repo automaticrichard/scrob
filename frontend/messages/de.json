@@ -541,6 +541,7 @@
   "filter_in_sonarr": "In Sonarr",
   "filter_not_in_sonarr": "Nicht in Sonarr",
   "filter_language": "Sprache",
+  "filter_other_languages": "Weitere Sprachen",
   "filter_lists": "Listen",
   "filter_in_a_list": "In einer Liste",
   "filter_not_in_a_list": "In keiner Liste",
