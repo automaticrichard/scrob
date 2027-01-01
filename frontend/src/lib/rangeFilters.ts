@@ -26,13 +26,13 @@ export interface RangeValue {
   to?: number;
 }
 
-/** Whole numbers from the URL; anything else counts as not set. */
+/** Whole numbers from the URL, for the title rating also halves; anything else counts as not set. */
 export function readRange(params: URLSearchParams, fromKey: string, toKey: string): RangeValue {
   const read = (key: string) => {
     const raw = params.get(key);
     if (raw === null || raw.trim() === "") return undefined;
     const n = Number(raw);
-    return Number.isInteger(n) ? n : undefined;
+    return Number.isInteger(key.startsWith("rating_") ? n * 2 : n) ? n : undefined;
   };
   return { from: read(fromKey), to: read(toKey) };
 }
@@ -151,4 +151,12 @@ export const RUNTIME_STOPS = {
   episode: steps(0, 120, 5),
 } as const;
 
+/** Every year from 1950 on, but only the decades before, so that they take up little of the slider.
+ * A year from the address keeps its own stop. */
+export const yearStops = (from: number, to: number, asked: RangeValue): number[] =>
+  steps(from, to).filter((year) => year >= 1950 || year % 10 === 0 || [from, to, asked.from, asked.to].includes(year));
+
 export const RATING_STOPS = steps(1, 10);
+
+/** Half points from 6 on, where most titles are. My Rating stays with whole ones, as it is compared rounded. */
+export const TITLE_RATING_STOPS = [...steps(1, 5), ...steps(6, 10, 0.5)];

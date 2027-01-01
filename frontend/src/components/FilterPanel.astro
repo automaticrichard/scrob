@@ -282,12 +282,12 @@ const ordered = [
     return rangeParams(slider, Number(from.value), Number(to.value));
   }
 
-  /** Moves a slider to the stops nearest to the given values (undefined = outer stop). */
+  /** Moves a slider to the given values (undefined = outer stop). One between two stops takes the wider range. */
   function setRange(container: HTMLElement, fromValue?: number, toValue?: number) {
     const { from, to, values } = rangeInputs(container);
-    const nearest = (v: number) => values.reduce((best, x, i) => (Math.abs(x - v) < Math.abs(values[best] - v) ? i : best), 0);
-    from.value = String(fromValue === undefined ? 0 : nearest(fromValue));
-    to.value = String(toValue === undefined ? values.length - 1 : nearest(toValue));
+    const above = toValue === undefined ? -1 : values.findIndex((v) => v >= toValue);
+    from.value = String(fromValue === undefined ? 0 : Math.max(0, values.findLastIndex((v) => v <= fromValue)));
+    to.value = String(above === -1 ? values.length - 1 : above);
     if (Number(from.value) > Number(to.value)) from.value = to.value;
     syncRange(container);
   }

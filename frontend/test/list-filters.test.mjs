@@ -13,7 +13,7 @@ test("without filters everything passes", () => {
 });
 
 test("a range includes both of its ends", () => {
-  for (const query of ["runtime_from=95&runtime_to=95", "year_from=1999", "year_to=1999", "rating_from=7&rating_to=8", "my_rating_from=8"]) {
+  for (const query of ["runtime_from=95&runtime_to=95", "year_from=1999", "year_to=1999", "rating_from=7&rating_to=8", "rating_to=7.5", "my_rating_from=8"]) {
     assert.equal(passes(movie, query), true, query);
   }
   for (const query of ["runtime_from=96", "runtime_to=94", "year_from=2000", "rating_from=8", "my_rating_to=7"]) {
@@ -57,8 +57,8 @@ test("watched or not comes from the card, not from the list", () => {
 });
 
 test("a card's values come from the list item", () => {
-  const values = filterValues({ type: "series", release_date: "2019-05-01", tmdb_rating: 8.1, user_rating: 7.5, genres: ["Action & Adventure", "Adventure", "Drama"], status: "Ended", original_language: "ko" });
-  assert.deepEqual(values, { type: "series", runtime: null, year: 2019, rating: 8.1, myRating: 8, genres: ["Action", "Adventure", "Drama"], status: "Ended", language: "ko" });
+  const values = filterValues({ type: "series", release_date: "2019-05-01", tmdb_rating: 7.468, user_rating: 7.5, genres: ["Action & Adventure", "Adventure", "Drama"], status: "Ended", original_language: "ko" });
+  assert.deepEqual(values, { type: "series", runtime: null, year: 2019, rating: 7.5, myRating: 8, genres: ["Action", "Adventure", "Drama"], status: "Ended", language: "ko" });
   assert.equal(filterValues({ type: "person" }).year, null);
 });
 

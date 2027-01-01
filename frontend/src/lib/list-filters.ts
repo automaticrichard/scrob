@@ -27,7 +27,8 @@ export function filterValues(media: MediaItem): FilterValues {
     type: media.type,
     runtime: media.runtime || null,
     year: Number(media.release_date?.slice(0, 4)) || null,
-    rating: media.tmdb_rating || null,
+    // With one decimal, like the card shows it.
+    rating: media.tmdb_rating ? Math.round(media.tmdb_rating * 10) / 10 : null,
     // A whole number, like the filter of the other pages compares it.
     myRating: media.user_rating ? Math.round(media.user_rating) : null,
     genres: [...new Set((media.genres ?? []).flatMap((genre) => (Object.hasOwn(COMBINED_GENRES, genre) ? COMBINED_GENRES[genre] : [genre])))],

@@ -6,7 +6,7 @@ import test from "node:test";
 
 import { appendRange, rangeApiParams, rangeParams, rangeSection, readRange, savedRangeValues, steps } from "../src/lib/rangeFilters.ts";
 import { activeFilterChips } from "../src/lib/activeFilterChips.ts";
-import { ratingRangeSection, runtimeRangeSection, yearRangeSection } from "../src/lib/rangeSections.ts";
+import { myRatingRangeSection, ratingRangeSection, runtimeRangeSection, yearRangeSection } from "../src/lib/rangeSections.ts";
 
 const frontendRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const params = (qs) => new URLSearchParams(qs);
@@ -19,9 +19,10 @@ const runtime = (current) => rangeSection({
   values: steps(0, 240, 10), format: (v) => `${v} min`, topLabel: "240+ min", current,
 });
 
-test("readRange keeps whole numbers only", () => {
+test("readRange keeps whole numbers, and halves of the title rating", () => {
   assert.deepEqual(readRange(params("a=3&b=x"), "a", "b"), { from: 3, to: undefined });
   assert.deepEqual(readRange(params("a=2.5&b="), "a", "b"), { from: undefined, to: undefined });
+  assert.deepEqual(readRange(params("rating_from=7.5&rating_to=8.3"), "rating_from", "rating_to"), { from: 7.5, to: undefined });
 });
 
 test("a slider at both ends filters nothing", () => {
@@ -96,6 +97,25 @@ test("rating_from wins over an older min_rating", () => {
 test("the year slider has at least two stops", () => {
   const s = yearRangeSection(new URL("http://x/c"), 2020, 2020);
   assert.deepEqual(s.range.values, [2020, 2021]);
+});
+
+test("years before 1950 are only decades on the slider", () => {
+  const slider = (query) => yearRangeSection(new URL(`http://x/m?${query}`), 1895, 1952);
+  assert.deepEqual(slider("").range.values, [1895, 1900, 1910, 1920, 1930, 1940, 1950, 1951, 1952]);
+  assert.deepEqual(rangeApiParams(slider("year_from=1937&year_to=1951")), { year_from: 1937, year_to: 1951 });
+});
+
+test("a year handle on its outer stop is no limit, so older titles stay in", () => {
+  const s = yearRangeSection(new URL("http://x/m?year_to=1980"), 1900, 2027);
+  assert.deepEqual(rangeApiParams(s), { year_to: 1980 });
+});
+
+test("the rating has half points from 6 on, my rating only whole ones", () => {
+  const url = new URL("http://x/m?rating_from=7.5&rating_to=9&my_rating_from=8");
+  assert.deepEqual(rangeApiParams(ratingRangeSection(url), myRatingRangeSection(url)), { rating_from: 7.5, rating_to: 9, my_rating_from: 8 });
+  assert.deepEqual(ratingRangeSection(url).selected, ["7.5 – 9"]);
+  assert.deepEqual(ratingRangeSection(new URL("http://x/m?rating_from=4.5")).selected, ["≥ 4"]);
+  assert.ok(myRatingRangeSection(url).range.values.every(Number.isInteger));
 });
 
 test("episode runtime ends at 120+", () => {

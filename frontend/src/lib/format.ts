@@ -5,7 +5,7 @@
 // which would follow the server's or browser's locale rather than the UI's.
 import { getLocale } from "../paraglide/runtime.js";
 import { m } from "../paraglide/messages.js";
-import { dateOptions } from "./date-only";
+import { dateOptions } from "./date-only.ts";
 
 type DateInput = Date | string | number;
 

@@ -2,14 +2,15 @@
 // current position from the page URL; pages pass the section to FilterPanel
 // and the chip row, and rangeApiParams(...) to the API.
 import { m } from "../paraglide/messages.js";
-import { RATING_STOPS, RUNTIME_STOPS, rangeSection, readRange, steps, type RangeSection } from "./rangeFilters.ts";
+import { formatNumber } from "./format.ts";
+import { RATING_STOPS, RUNTIME_STOPS, TITLE_RATING_STOPS, rangeSection, readRange, yearStops, type RangeSection } from "./rangeFilters.ts";
 
 export function yearRangeSection(url: URL, min: number, max: number): RangeSection {
+  const current = readRange(url.searchParams, "year_from", "year_to");
   return rangeSection({
     key: "year_range", label: m.filter_year(), fromKey: "year_from", toKey: "year_to",
     // At least two stops, so the slider always has a track.
-    values: steps(min, Math.max(max, min + 1)), format: String,
-    current: readRange(url.searchParams, "year_from", "year_to"),
+    values: yearStops(min, Math.max(max, min + 1), current), format: String, current,
   });
 }
 
@@ -20,7 +21,7 @@ export function ratingRangeSection(url: URL): RangeSection {
   if (current.from === undefined && Number.isInteger(legacy) && legacy > 0) current.from = legacy;
   return rangeSection({
     key: "rating_range", label: m.filter_rating(), fromKey: "rating_from", toKey: "rating_to",
-    legacyKeys: ["min_rating"], values: RATING_STOPS, format: String, current,
+    legacyKeys: ["min_rating"], values: TITLE_RATING_STOPS, format: (rating) => formatNumber(rating), current,
   });
 }
 
