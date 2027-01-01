@@ -52,7 +52,8 @@ def streaming_sources(providers_data: dict, country: str, selected_ids: list[int
         for p in offers.get(kind) or []:
             if not selected_ids or p.get("provider_id") in selected_ids:
                 sources.setdefault(
-                    p.get("provider_id"), {"type": "streaming", "name": p.get("provider_name"), "logo": _logo(p)},
+                    p.get("provider_id"),
+                    {"type": "streaming", "id": str(p.get("provider_id")), "name": p.get("provider_name"), "logo": _logo(p)},
                 )
     return list(sources.values())
 

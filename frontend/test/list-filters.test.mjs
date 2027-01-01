@@ -71,3 +71,14 @@ test("options are useful while the other filters leave something to find", () =>
   assert.deepEqual([...useful("genre=Drama&exclude_genre=Action").genre], ["Action", "Drama"]);
   assert.deepEqual([...useful("genre=Drama").watched], ["unwatched"]);
 });
+
+test("one of the chosen services is enough, and the collection counts as one", () => {
+  const streamed = { ...movie, services: ["8", "337"] };
+  assert.equal(passes(streamed, "service=8&service=9"), true);
+  assert.equal(passes(streamed, "service=collection"), false);
+  assert.equal(passes({ ...movie, services: ["collection"] }, "service=8&service=collection"), true);
+  assert.equal(passes({ ...movie, services: ["any", "337"] }, "service=any"), true);
+  assert.equal(passes(movie, "service=any"), false);
+  // Not looked up yet, or a person.
+  assert.equal(passes(movie, "service=8"), false);
+});

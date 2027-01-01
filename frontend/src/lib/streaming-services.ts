@@ -22,6 +22,13 @@ export function serviceNames(services: WatchProvider[]): Record<string, string> 
   return Object.fromEntries([...STREAMING_SERVICES, ...services].map(({ id, name }) => [id, name]));
 }
 
+/** What the address of a page asks its service filter for. "any" stands for all the single ones, and one that
+ * isn't offered (any more) can't be shown, so it doesn't count. */
+export function askedServices(params: URLSearchParams, offered: string[]): string[] {
+  const asked = params.getAll("service");
+  return asked.includes("any") ? ["any"] : asked.filter((id) => offered.includes(id));
+}
+
 export interface ServiceChoice extends WatchProvider {
   /** False for a picked service that isn't in the list, so it can still be removed. */
   listed: boolean;

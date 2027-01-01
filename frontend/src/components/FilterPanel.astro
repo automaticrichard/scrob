@@ -15,6 +15,7 @@ interface FilterSection {
   tristate?: boolean; // checkboxes cycle include (check) -> exclude (cross) -> off; excluded values go in `exclude_<key>`
   excluded?: string[]; // currently excluded values for a tristate section
   fold?: { after: number; label: string }; // the options after that many fold away, except for chosen ones
+  firstIsAny?: boolean; // the first option means any of the others, so it and they replace each other
   range?: RangeSlider; // two-handle slider instead of options (lib/rangeFilters.ts)
 }
 
@@ -176,6 +177,7 @@ const ordered = [
                     data-filter-key={section.key}
                     data-tristate={section.tristate ? "true" : undefined}
                     data-excluded={section.tristate && section.excluded?.includes(opt.value) ? "true" : undefined}
+                    data-any={section.firstIsAny && i === 0 ? "" : undefined}
                     class="sr-only scroll-mb-40 md:scroll-mb-24"
                   />
                   {opt.label}
@@ -393,6 +395,12 @@ const ordered = [
           cb.dataset.excluded = "true";
         }
       });
+    });
+
+    panel.querySelectorAll<HTMLInputElement>("input[data-any]").forEach((any) => {
+      const singles = Array.from(panel.querySelectorAll<HTMLInputElement>(`input[data-filter-key="${any.dataset.filterKey}"]`)).filter((i) => i !== any);
+      any.addEventListener("click", () => { if (any.checked) singles.forEach((i) => { i.checked = false; }); });
+      singles.forEach((i) => i.addEventListener("click", () => { if (i.checked) any.checked = false; }));
     });
 
     const rangeContainers = Array.from(panel.querySelectorAll<HTMLElement>("[data-range-container]"));

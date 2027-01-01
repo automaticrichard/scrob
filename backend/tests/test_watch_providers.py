@@ -38,6 +38,7 @@ class StreamingSourcesTests(unittest.TestCase):
         sources = watch_providers.streaming_sources(OFFERS, "DE", [8, 219, 300])
         self.assertEqual(_names(sources), ["Netflix", "ARD Mediathek", "Pluto TV"])
         self.assertEqual(sources[0]["type"], "streaming")
+        self.assertEqual([s["id"] for s in sources], ["8", "219", "300"])
 
     def test_renting_or_buying_never_counts(self) -> None:
         self.assertEqual(watch_providers.streaming_sources(OFFERS, "DE", [35]), [])

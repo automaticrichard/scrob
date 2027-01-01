@@ -14,6 +14,7 @@ export interface FilterValues {
   genres: string[];
   status: string | null;
   language: string | null;
+  services?: string[]; // ids, and "collection"; the page adds them once they are looked up
 }
 
 // TMDB files shows under combined genres; split, one choice finds movies and shows alike.
@@ -43,6 +44,7 @@ const CHOICES: Record<string, (card: FilterValues, watched: boolean) => (string 
   status: (card) => [card.status],
   lang: (card) => [card.language],
   watched: (_, watched) => [watched ? "watched" : "unwatched"],
+  service: (card) => card.services ?? [],
 };
 
 /** Every query param the filters use. */
@@ -73,13 +75,13 @@ export function listFilter(params: URLSearchParams): (card: FilterValues, watche
     };
   };
   const [runtime, year, rating, myRating] = RANGES.map(range);
-  const [genre, status, language, watchedState] = ["genre", "status", "lang", "watched"].map(choice);
+  const [genre, status, language, watchedState, service] = ["genre", "status", "lang", "watched", "service"].map(choice);
   return (card, watched) =>
     // Runtime is about movies and status about shows: each leaves the other type alone.
     (card.type !== "movie" || runtime(card.runtime)) &&
     (card.type !== "series" || status(card, watched)) &&
     year(card.year) && rating(card.rating) && myRating(card.myRating) &&
-    genre(card, watched) && language(card, watched) &&
+    genre(card, watched) && language(card, watched) && service(card, watched) &&
     (card.type === "person" ? !params.has("watched") : watchedState(card, watched));
 }
 

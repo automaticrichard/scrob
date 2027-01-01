@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 
-import { STREAMING_SERVICES, serviceChoices, serviceNames } from "../src/lib/streaming-services.ts";
+import { STREAMING_SERVICES, askedServices, serviceChoices, serviceNames } from "../src/lib/streaming-services.ts";
 
 const netflix = { id: "8", name: "Netflix", logo: "/n.jpg" };
 const prime = { id: "9", name: "Amazon Prime Video", logo: null };
@@ -38,4 +38,11 @@ test("TMDB's names win, and the best-known services have one without TMDB", () =
   assert.equal(serviceNames([prime])["9"], "Amazon Prime Video");
   assert.equal(serviceNames([])["9"], "Prime Video");
   assert.equal(Object.keys(serviceNames([])).length, STREAMING_SERVICES.length);
+});
+
+test("the service filter: any of them instead of single ones, and none that isn't offered", () => {
+  const asked = (query) => askedServices(new URLSearchParams(query), ["any", "collection", "8", "9"]);
+  assert.deepEqual(asked("service=8&service=9&service=collection"), ["8", "9", "collection"]);
+  assert.deepEqual(asked("service=8&service=any"), ["any"]);
+  assert.deepEqual(asked("service=15&genre=Drama"), []);
 });

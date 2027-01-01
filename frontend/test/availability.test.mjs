@@ -30,7 +30,8 @@ test("a failed request is unknown, not unavailable", async (t) => {
 test("the list page offers the filter only with a login and a TMDB key", async () => {
   const page = await readFile(new URL("../src/pages/list/[id].astro", import.meta.url), "utf8");
   assert.match(page, /const canFilterAvailable = !!user && !!Astro\.locals\.settings\?\.has_effective_tmdb_key;/);
-  assert.match(page, /\{canFilterAvailable && \(\s*<button/);
+  assert.match(page, /const services = canFilterAvailable && /);
+  assert.match(page, /\.\.\.\(services \? \[services\] : \[\]\)/);
 });
 
 test("an episode only TheTVDB knows is asked by its show, not by TheTVDB's season number", async () => {

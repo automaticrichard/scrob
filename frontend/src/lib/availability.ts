@@ -10,7 +10,7 @@ export interface AvailabilityTitle {
 export interface AvailabilityResponse {
   services_selected: boolean;
   /** In the order asked; `available` is null when it couldn't be checked. */
-  results: { available: boolean | null; sources: { name: string; logo: string | null }[] }[];
+  results: { available: boolean | null; sources: { id: string; name: string; logo: string | null }[] }[];
 }
 
 // The backend asks TMDB about every title, so long lists go in batches.
